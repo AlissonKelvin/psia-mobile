@@ -1,4 +1,5 @@
 import { AudioModule, RecordingPresets, useAudioRecorder } from "expo-audio";
+import { router } from "expo-router";
 import {
   Clock,
   FileText,
@@ -293,7 +294,10 @@ export default function PatientHomeScreen() {
           <Text className="mt-1 text-[10px] font-bold text-white">Relato</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity className="items-center">
+        <TouchableOpacity
+          onPress={() => router.replace("/patient/history")}
+          className="items-center"
+        >
           <Clock size={20} color="#6F527D" />
           <Text className="mt-1 text-[10px] text-[#6F527D]">Histórico</Text>
         </TouchableOpacity>

@@ -1,5 +1,18 @@
 import { api } from "./api";
 
+export type JournalEntry = {
+  id: string;
+  patient_id: string;
+  content: string;
+  source_type: "text" | "audio";
+  date_created: string;
+  date_updated: string;
+};
+
+type JournalEntriesResponse = {
+  journal_entries: JournalEntry[];
+};
+
 export async function createTextJournal(content: string) {
   const response = await api.post("/journal-entries/", {
     content,
@@ -25,4 +38,10 @@ export async function createAudioJournal(audioUri: string) {
   });
 
   return response.data;
+}
+
+export async function getJournalEntries() {
+  const response = await api.get<JournalEntriesResponse>("/journal-entries/");
+
+  return response.data.journal_entries;
 }
