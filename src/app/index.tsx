@@ -3,10 +3,13 @@ import { Brain, Mic, Sparkles } from "lucide-react-native";
 import { Text, TouchableOpacity, View } from "react-native";
 
 import { colors } from "@/constants/colors";
+import { Page } from "@/components/ui";
+import { useSession } from "@/providers/session";
 
 export default function WelcomeScreen() {
+  const { notice } = useSession();
   return (
-    <View className="flex-1 bg-[#FCF3FB] px-8 pb-8 pt-12">
+    <Page>
       <View className="flex-row items-center gap-3">
         <View className="h-8 w-8 items-center justify-center rounded-full bg-[#9B5FD3] shadow-lg">
           <View className="h-2 w-2 rounded-full bg-white" />
@@ -15,7 +18,7 @@ export default function WelcomeScreen() {
         <Text className="text-base font-bold text-[#241744]">PSIA</Text>
       </View>
 
-      <View className="mt-16">
+      <View className="mt-6">
         <Text className="text-[38px] font-bold leading-[48px] text-[#241744]">
           Escuta com
         </Text>
@@ -37,7 +40,7 @@ export default function WelcomeScreen() {
         </Text>
       </View>
 
-      <View className="mt-10 flex-row justify-between">
+      <View className="my-4 flex-row justify-between">
         <FeatureCard
           icon={<Mic size={22} color={colors.primary} />}
           label="Áudio"
@@ -53,6 +56,9 @@ export default function WelcomeScreen() {
       </View>
 
       <View className="mt-auto gap-3">
+        {!!notice && (
+          <Text className="text-center text-[#773B9F]">{notice}</Text>
+        )}
         <Link href="/auth/login" asChild>
           <TouchableOpacity className="h-14 items-center justify-center rounded-full bg-[#9B5FD3] shadow-lg">
             <Text className="text-base font-bold text-white">Entrar</Text>
@@ -67,7 +73,7 @@ export default function WelcomeScreen() {
           </TouchableOpacity>
         </Link>
       </View>
-    </View>
+    </Page>
   );
 }
 

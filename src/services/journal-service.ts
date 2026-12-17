@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { Platform } from "react-native";
 
 export type JournalEntry = {
   id: string;
@@ -25,11 +26,19 @@ export async function createTextJournal(content: string) {
 export async function createAudioJournal(audioUri: string) {
   const formData = new FormData();
 
-  formData.append("audio", {
-    uri: audioUri,
-    name: "journal-audio.m4a",
-    type: "audio/m4a",
-  } as unknown as Blob);
+  if (Platform.OS === "web") {
+    const blob = await (await fetch(audioUri)).blob();
+    formData.append(
+      "audio",
+      blob,
+      blob.type.includes("mp4") ? "journal.m4a" : "journal.webm",
+    );
+  } else
+    formData.append("audio", {
+      uri: audioUri,
+      name: "journal-audio.m4a",
+      type: "audio/m4a",
+    } as unknown as Blob);
 
   const response = await api.post("/journal-entries/audio", formData, {
     headers: {

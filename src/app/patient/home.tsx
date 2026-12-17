@@ -1,312 +1,224 @@
-import { AudioModule, RecordingPresets, useAudioRecorder } from "expo-audio";
-import { router } from "expo-router";
 import {
-  Clock,
-  FileText,
-  Mic,
-  Send,
-  Text as TextIcon,
-  User,
-} from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+  AudioModule,
+  RecordingPresets,
+  useAudioRecorder,
+  setAudioModeAsync,
+} from "expo-audio";
+import { useQueryClient } from "@tanstack/react-query";
+import { Mic, Square } from "lucide-react-native";
+import { useState, useEffect, useRef } from "react";
 import {
-  ActivityIndicator,
-  Alert,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
+  TouchableOpacity,
+  Platform,
 } from "react-native";
-
+import {
+  Page,
+  Heading,
+  Body,
+  Button,
+  PatientNav,
+  Card,
+  purple,
+} from "@/components/ui";
 import {
   createAudioJournal,
   createTextJournal,
 } from "@/services/journal-service";
 
-type ReportMode = "audio" | "text";
-
 const MAX_SECONDS = 30;
 const MAX_TEXT_LENGTH = 140;
-
-export default function PatientHomeScreen() {
-  const [mode, setMode] = useState<ReportMode>("audio");
+export default function PatientHome() {
+  const cache = useQueryClient();
+  const [audio, setAudio] = useState(Platform.OS !== "web");
   const [text, setText] = useState("");
+  const [uri, setUri] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
-  const [audioUri, setAudioUri] = useState<string | null>(null);
-  const [isRecording, setIsRecording] = useState(false);
-  const [isUploadingAudio, setIsUploadingAudio] = useState(false);
-  const [isSendingText, setIsSendingText] = useState(false);
-
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
-
-  async function requestPermission() {
-    const status = await AudioModule.requestRecordingPermissionsAsync();
-
-    if (!status.granted) {
-      Alert.alert(
-        "Permissão necessária",
-        "Permita o uso do microfone para gravar seu relato.",
-      );
-      return false;
-    }
-
-    return true;
-  }
-
-  async function startRecording() {
-    const hasPermission = await requestPermission();
-
-    if (!hasPermission) {
-      return;
-    }
-
-    setAudioUri(null);
-    setSeconds(0);
-    setIsRecording(true);
-
-    await recorder.prepareToRecordAsync();
-    recorder.record();
-
-    timerRef.current = setInterval(() => {
-      setSeconds((currentSeconds) => {
-        const nextSeconds = currentSeconds + 1;
-
-        if (nextSeconds >= MAX_SECONDS) {
-          stopRecording();
-        }
-
-        return nextSeconds;
-      });
-    }, 1000);
-  }
-
-  async function stopRecording() {
-    if (!isRecording) {
-      return;
-    }
-
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-
-    await recorder.stop();
-    setAudioUri(recorder.uri ?? null);
-    setIsRecording(false);
-  }
-
-  function discardAudio() {
-    setAudioUri(null);
-    setSeconds(0);
-  }
-
-  async function saveAudioReport() {
+  const stopping = useRef(false);
+  const locked = busy || recording;
+  async function start() {
+    setBusy(true);
+    setNotice("");
     try {
-      if (!audioUri) {
-        return;
-      }
-
-      setIsUploadingAudio(true);
-
-      const response = await createAudioJournal(audioUri);
-
-      console.log("AUDIO_JOURNAL_RESPONSE", response);
-
-      Alert.alert(
-        "Relato salvo",
-        "Seu relato por áudio foi enviado com sucesso.",
-      );
-      setAudioUri(null);
+      const permission = await AudioModule.requestRecordingPermissionsAsync();
+      if (!permission.granted)
+        return setNotice("Permita o uso do microfone para gravar seu relato.");
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
       setSeconds(0);
-    } catch (error: any) {
-      console.log("AUDIO_JOURNAL_ERROR", {
-        status: error.response?.status,
-        data: error.response?.data,
-        message: error.message,
-      });
-
-      Alert.alert("Erro", "Não foi possível enviar o relato por áudio.");
+      setRecording(true);
+    } catch {
+      setNotice("Não foi possível iniciar o microfone.");
+      void setAudioModeAsync({ allowsRecording: false }).catch(() => {});
     } finally {
-      setIsUploadingAudio(false);
+      setBusy(false);
     }
   }
-
-  async function sendTextReport() {
+  async function stop() {
+    if (stopping.current) return;
+    stopping.current = true;
+    setBusy(true);
     try {
-      if (!text.trim()) {
-        Alert.alert("Relato vazio", "Escreva seu relato antes de enviar.");
-        return;
-      }
-
-      setIsSendingText(true);
-
-      const response = await createTextJournal(text);
-
-      console.log("JOURNAL_RESPONSE", response);
-
-      Alert.alert("Relato enviado", "Seu relato foi enviado com sucesso.");
-
-      setText("");
-    } catch (error: any) {
-      console.log("JOURNAL_ERROR", {
-        status: error.response?.status,
-        data: error.response?.data,
-        message: error.message,
-      });
-
-      Alert.alert("Erro", "Não foi possível enviar o relato.");
+      await recorder.stop();
+      if (!recorder.uri) throw new Error();
+      setUri(recorder.uri);
+    } catch {
+      setNotice("Não foi possível salvar a gravação. Tente novamente.");
     } finally {
-      setIsSendingText(false);
+      setRecording(false);
+      await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
+      stopping.current = false;
+      setBusy(false);
     }
   }
-
   useEffect(() => {
+    if (!recording) return;
+    const timer = setInterval(
+      () => setSeconds((n) => Math.min(n + 1, MAX_SECONDS)),
+      1000,
+    );
+    const limit = setTimeout(stop, MAX_SECONDS * 1000);
     return () => {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-      }
+      clearInterval(timer);
+      clearTimeout(limit);
     };
-  }, []);
-
+  }, [recording, recorder]);
+  async function send() {
+    if (locked || (audio ? !uri : !text.trim())) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      if (audio && uri) {
+        await createAudioJournal(uri);
+        setUri(null);
+        setSeconds(0);
+      } else {
+        await createTextJournal(text.trim());
+        setText("");
+      }
+      setNotice("Relato enviado. Você pode consultá-lo no histórico.");
+    } catch {
+      setNotice(
+        "Não foi possível confirmar o envio. Confira o histórico antes de tentar novamente.",
+      );
+    } finally {
+      void cache.invalidateQueries({ queryKey: ["journal-entries"] });
+      setBusy(false);
+    }
+  }
   return (
-    <View className="flex-1 bg-[#FCF3FB] px-5 pt-8">
-      <Text className="mt-1 text-2xl font-bold text-[#241744]">
-        Como você está hoje?
-      </Text>
-
-      <View className="mt-7 h-12 flex-row rounded-full bg-[#FCE8F5] p-1">
-        <TouchableOpacity
-          onPress={() => setMode("audio")}
-          className="flex-1 flex-row items-center justify-center gap-2 rounded-full"
-          style={mode === "audio" ? { backgroundColor: "#FFFFFF" } : undefined}
-        >
-          <Mic size={16} color="#241744" />
-          <Text className="font-medium text-[#241744]">Áudio</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={() => setMode("text")}
-          className="flex-1 flex-row items-center justify-center gap-2 rounded-full"
-          style={mode === "text" ? { backgroundColor: "#FFFFFF" } : undefined}
-        >
-          <TextIcon size={16} color="#241744" />
-          <Text className="font-medium text-[#241744]">Texto</Text>
-        </TouchableOpacity>
+    <Page footer={<PatientNav disabled={locked} />}>
+      <Heading
+        title="Como você está hoje?"
+        subtitle="Registre algo que gostaria de compartilhar com sua psicóloga."
+      />
+      <View className="flex-row gap-2">
+        {["Áudio", "Texto"].map((label, i) => (
+          <View key={label} className="flex-1">
+            <Button
+              label={label}
+              disabled={locked}
+              onPress={() => {
+                setAudio(i === 0);
+                setNotice("");
+              }}
+              secondary={audio !== (i === 0)}
+            />
+          </View>
+        ))}
       </View>
-
-      {mode === "audio" ? (
-        <View className="flex-1 items-center justify-center">
-          <TouchableOpacity
-            onPress={isRecording ? stopRecording : startRecording}
-            disabled={!!audioUri}
-            className="h-32 w-32 items-center justify-center rounded-full bg-[#9B5FD3]"
-            style={{ opacity: audioUri ? 0.6 : 1 }}
-          >
-            <Mic size={54} color="#FFFFFF" />
-          </TouchableOpacity>
-
-          <Text className="mt-8 text-2xl font-bold text-[#241744]">
-            00:{String(seconds).padStart(2, "0")}
-          </Text>
-
-          <Text className="mt-2 text-sm text-[#6F527D]">
-            {isRecording
-              ? "Toque para parar a gravação"
-              : audioUri
+      {audio ? (
+        <Card>
+          <View className="items-center gap-4 py-3">
+            <TouchableOpacity
+              disabled={busy || !!uri}
+              accessibilityRole="button"
+              accessibilityLabel={recording ? "Parar gravação" : "Gravar áudio"}
+              onPress={recording ? stop : start}
+              className="h-28 w-28 items-center justify-center rounded-full"
+              style={{
+                backgroundColor: recording ? "#AD3252" : purple,
+                opacity: uri ? 0.5 : 1,
+              }}
+            >
+              {recording ? (
+                <Square color="white" fill="white" size={32} />
+              ) : (
+                <Mic color="white" size={46} />
+              )}
+            </TouchableOpacity>
+            <Text className="text-2xl font-bold text-[#241744]">
+              00:{String(seconds).padStart(2, "0")} / 00:30
+            </Text>
+            <Body>
+              {uri
                 ? "Gravação concluída"
-                : "Toque para começar a gravar"}
-          </Text>
-
-          {audioUri ? (
-            <View className="mt-8 w-full gap-3">
-              <TouchableOpacity
-                onPress={saveAudioReport}
-                disabled={isUploadingAudio}
-                className="h-14 items-center justify-center rounded-full bg-[#9B5FD3]"
-                style={{ opacity: isUploadingAudio ? 0.7 : 1 }}
-              >
-                {isUploadingAudio ? (
-                  <View className="flex-row items-center gap-2">
-                    <ActivityIndicator color="#FFFFFF" />
-                    <Text className="font-bold text-white">
-                      Enviando relato...
-                    </Text>
-                  </View>
-                ) : (
-                  <Text className="font-bold text-white">Salvar relato</Text>
-                )}
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={discardAudio}
-                disabled={isUploadingAudio}
-                className="h-14 items-center justify-center rounded-full border border-[#E8D9EA] bg-white"
-                style={{ opacity: isUploadingAudio ? 0.6 : 1 }}
-              >
-                <Text className="font-bold text-[#241744]">
-                  Gravar novamente
-                </Text>
-              </TouchableOpacity>
-            </View>
-          ) : null}
-        </View>
+                : recording
+                  ? "Toque para parar"
+                  : "Toque para começar a gravar"}
+            </Body>
+          </View>
+          {!!uri && (
+            <Button
+              secondary
+              disabled={busy}
+              label="Descartar gravação"
+              onPress={() => {
+                setUri(null);
+                setSeconds(0);
+              }}
+            />
+          )}
+        </Card>
       ) : (
-        <View className="mt-7 flex-1">
+        <Card>
           <TextInput
+            accessibilityLabel="Meu relato"
+            editable={!busy}
+            placeholder="Escreva sobre o seu dia..."
+            placeholderTextColor="#887491"
             value={text}
-            onChangeText={(value) => setText(value.slice(0, MAX_TEXT_LENGTH))}
-            placeholder="Escreva como você está se sentindo agora. Pode ser sobre o dia, um sonho, uma situação..."
-            placeholderTextColor="#8C7896"
+            onChangeText={setText}
             multiline
-            textAlignVertical="top"
             maxLength={MAX_TEXT_LENGTH}
-            className="h-[68%] rounded-3xl border border-[#E8D9EA] bg-white px-5 py-5 text-base leading-6 text-[#241744]"
+            textAlignVertical="top"
+            className="min-h-40 text-base text-[#241744]"
           />
-
-          <Text className="mt-2 text-right text-sm text-[#6F527D]">
+          <Text className="text-right text-[#6F527D]">
             {text.length}/{MAX_TEXT_LENGTH}
           </Text>
-
-          <TouchableOpacity
-            onPress={sendTextReport}
-            disabled={isSendingText}
-            className="mt-3 h-14 flex-row items-center justify-center gap-2 rounded-full bg-[#9B5FD3]"
-            style={{ opacity: isSendingText ? 0.7 : 1 }}
-          >
-            {isSendingText ? (
-              <>
-                <ActivityIndicator color="#FFFFFF" />
-                <Text className="font-bold text-white">Enviando relato...</Text>
-              </>
-            ) : (
-              <>
-                <Send size={18} color="#FFFFFF" />
-                <Text className="font-bold text-white">Enviar relato</Text>
-              </>
-            )}
-          </TouchableOpacity>
-        </View>
+        </Card>
       )}
-
-      <View className="mb-4 h-16 flex-row items-center justify-around rounded-full border border-[#E8D9EA] bg-white">
-        <TouchableOpacity className="h-12 w-12 items-center justify-center rounded-full bg-[#9B5FD3]">
-          <FileText size={20} color="#FFFFFF" />
-          <Text className="mt-1 text-[10px] font-bold text-white">Relato</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={() => router.replace("/patient/history")}
-          className="items-center"
+      {!!notice && (
+        <Text
+          accessibilityLiveRegion="polite"
+          className="text-base font-semibold text-[#4F3563]"
         >
-          <Clock size={20} color="#6F527D" />
-          <Text className="mt-1 text-[10px] text-[#6F527D]">Histórico</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity className="items-center">
-          <User size={20} color="#6F527D" />
-          <Text className="mt-1 text-[10px] text-[#6F527D]">Perfil</Text>
-        </TouchableOpacity>
-      </View>
-    </View>
+          {notice}
+        </Text>
+      )}
+      {(!audio || !!uri) && (
+        <Button
+          label="Enviar relato"
+          onPress={send}
+          busy={busy}
+          disabled={!audio && !text.trim()}
+        />
+      )}
+      <Text className="text-sm leading-5 text-[#6F527D]">
+        Os relatos são enviados à Groq para análise por IA. No caso de áudio, a
+        gravação também é enviada para transcrição.
+      </Text>
+    </Page>
   );
 }

@@ -1,16 +1,19 @@
-import { getToken } from "@/storage/auth-storage";
 import axios from "axios";
 
 export const api = axios.create({
   baseURL: process.env.EXPO_PUBLIC_API_URL,
+  timeout: 90000,
 });
-
-api.interceptors.request.use(async (config) => {
-  const token = await getToken();
-
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+export function setToken(token: string | null) {
+  if (token) api.defaults.headers.common.Authorization = "Bearer " + token;
+  else delete api.defaults.headers.common.Authorization;
+}
+export function message(error: unknown, fallback: string) {
+  if (axios.isAxiosError(error)) {
+    if (!error.response)
+      return "Sem resposta do servidor. Confira a conexão e tente novamente.";
+    if (error.response.status === 422)
+      return "Confira os dados informados, incluindo o e-mail.";
   }
-
-  return config;
-});
+  return fallback;
+}

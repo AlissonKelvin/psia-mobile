@@ -1,34 +1,15 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
 
-const TOKEN_KEY = "@psia:token";
-const USER_KEY = "@psia:user";
-
-export async function saveToken(token: string) {
-  await AsyncStorage.setItem(TOKEN_KEY, token);
+const key = "psia.token";
+export async function restoreToken() {
+  await AsyncStorage.multiRemove(["@psia:token", "@psia:user"]);
+  if (Platform.OS === "web") return null;
+  return SecureStore.getItemAsync(key);
 }
-
-export async function getToken() {
-  return AsyncStorage.getItem(TOKEN_KEY);
-}
-
-export async function removeToken() {
-  await AsyncStorage.removeItem(TOKEN_KEY);
-}
-
-export async function saveUser(user: unknown) {
-  await AsyncStorage.setItem(USER_KEY, JSON.stringify(user));
-}
-
-export async function getUser<T>() {
-  const user = await AsyncStorage.getItem(USER_KEY);
-
-  if (!user) {
-    return null;
-  }
-
-  return JSON.parse(user) as T;
-}
-
-export async function clearAuthStorage() {
-  await AsyncStorage.multiRemove([TOKEN_KEY, USER_KEY]);
+export async function storeToken(token: string | null) {
+  if (Platform.OS === "web") return;
+  if (token) await SecureStore.setItemAsync(key, token);
+  else await SecureStore.deleteItemAsync(key);
 }
