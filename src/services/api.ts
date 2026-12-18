@@ -10,6 +10,8 @@ export function setToken(token: string | null) {
 }
 export function message(error: unknown, fallback: string) {
   if (axios.isAxiosError(error)) {
+    if (error.code === "ECONNABORTED")
+      return "O servidor demorou para responder. Confira a conexão e tente novamente.";
     if (!error.response)
       return "Sem resposta do servidor. Confira a conexão e tente novamente.";
     if (error.response.status === 422)
